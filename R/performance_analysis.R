@@ -396,6 +396,23 @@ rm(data_exclu)
 # #### Maintainance ####
 #%%%%%%%%%%%%%%%%%%%%
 
+performance %>% 
+  left_join(mean_pca[,c("species","clim_id","pca1")]) %>% 
+  # rename(pca_sc=pca1) |> 
+  # filter(grepl("Pinus",species)) |> 
+  filter(species%in%c("Pinus halepensis","Pinus nigra","Pinus pinea","Pinus uncinata","Pinus pinaster","Pinus sylvestris")) |>
+  # filter(species==gsub("_"," ",species_combination)) |>
+  filter(metric%in%c("inv_50")) |>
+  ggplot(aes(pca1,metric_val))+
+  geom_line(aes(color=species,group=species_combination))+
+  geom_point(aes(color=species))+
+  facet_wrap(~species)+
+  theme_classic()+
+  theme(panel.border = element_rect(color="black",fill=NA),
+        legend.position = "none")+
+  labs(x="Climate axis (hot/dry to cold/humid)",
+       y="Invasion rate (m2/year)")
+
 # species alone ###
 ## data
 data_maint_sp<-performance %>% 

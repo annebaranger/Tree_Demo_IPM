@@ -211,7 +211,7 @@ sim.inv.void %>%
 sim.inv=readRDS("rds/Abies_alba/clim_6/sim_invasion/Abies_alba.Picea_abies.Pinus_sylvestris.rds")
 sim.inv %>% filter(var=="BAsp") %>% 
   ggplot(aes(time,value,color=species))+
-  geom_line(size=0.81)+
+  # geom_line(size=0.81)+
   theme_bw( )+
   theme(panel.grid=element_blank())+
   labs(y="Basal area (m2/ha)",x="Time (year)")#, title="Equilibrium simulation"

@@ -26,7 +26,8 @@ source("R/functions_analysis.R")
 packages.in <- c("dplyr", "ggplot2", "matreex", "tidyr", "data.table", "stringr",
                  "factoextra", "modi", "sf", "rnaturalearth", "scales", 
                  "cowplot", "multcomp", "future", "GGally", #"FD",  "piecewiseSEM",
-                 "statmod", "xtable", "car","mice", "grid", "gridExtra","glmmTMB","lme4") #, "semEff"
+                 "statmod", "xtable", "car","mice", "grid", "gridExtra","glmmTMB","lme4", 
+                 "semEff","performance","lmerTest") #
 for(i in 1:length(packages.in)) if(!(packages.in[i] %in% rownames(installed.packages()))) install.packages(packages.in[i])
 # Targets options
 options(tidyverse.quiet = TRUE, clustermq.scheduler = "multiprocess")
@@ -129,22 +130,24 @@ list(
                                        prop_threshold=0.8),
              pattern=map(sp_id),iteration = "vector"),
   
-  tar_target(species.combination_2,
-             make_species_combinations_2(FUNDIV_data=FUNDIV_data,
-                                       FUNDIV_plotcat=climate.cat$FUNDIV_plotcat,
-                                       condi.init=climate.cat$species.cat,
-                                       sp_id=sp_id,
-                                       species.list.disturbance=species.list.disturbance,
-                                       species.list.ipm=species.list.ipm, 
-                                       nsp_per_richness=10,
-                                       prop_threshold=0.8),
-             pattern=map(sp_id),iteration = "vector"),
-  
+  # Count representativity
+  tar_target(species.combination.representativity,
+             count_species_combinations(FUNDIV_data=FUNDIV_data,
+                                        FUNDIV_plotcat=climate.cat$FUNDIV_plotcat,
+                                        condi.init=climate.cat$species.cat,
+                                        sp_id=sp_id,
+                                        species.list.disturbance=species.list.disturbance,
+                                        species.list.ipm=species.list.ipm, 
+                                        nsp_per_richness=10,
+                                        prop_threshold=0.8),
+             pattern=map(sp_id),iteration = "vector"
+             ),
+
   tar_target(clim_bound,
              make_clim_boundaries(species_list.select)),
   # create a list of all species to be computed
   tar_target(species_list,
-             make_species_list(species.combination_2)),
+             make_species_list(species.combination)),
   
   # subselect species and climate to fit
   tar_target(species.select,
@@ -161,7 +164,7 @@ list(
   tar_target(species_list.mu.select,
              levels(species_list.select$species_combination)),
   tar_target(species.combination.select,
-             species.combination_2 |> 
+             species.combination |> 
                filter(species%in%species.select) |> 
                filter(ID.spclim%in% clim.select)),
   
@@ -400,6 +403,11 @@ list(
                                id.simul_forest=sim_forest_list$id.simul_forest,
                                sim_invasion=sim_invasion,
                                fit.list.allspecies=fit.list.allspecies)),
+  tar_target(invasion_metric_2.2,
+             get_invasion_rate_2(species.combination=sim_forest_excl$list.forests,
+                                 id.simul_forest=sim_forest_list$id.simul_forest,
+                                 sim_invasion=sim_invasion_2,
+                                 fit.list.allspecies=fit.list.allspecies)),
   tar_target(invasion_metric_3,
              get_invasion_rate_3(species.combination=sim_forest_excl$list.forests,
                                  id.simul_forest=sim_forest_list$id.simul_forest,
@@ -433,6 +441,12 @@ list(
                             invasion_metric_2,
                             elast=FALSE,
                             species.list.ipm)),
+  tar_target(invasion_ba_2.2,
+             get_bainit_inv(sim_forest_excl,
+                            sim_equil,
+                            invasion_metric_2.2,
+                            elast=FALSE,
+                            species.list.ipm)),
   tar_target(invasion_ba_elast,
              get_bainit_inv(sim_forest_list_elast,
                             sim_equil,
@@ -462,7 +476,7 @@ list(
   tar_target(performance,
              get_performance(species.list.ipm,
                              disturbance_ba,
-                             invasion_ba_2,
+                             invasion_ba_2.2,
                              ba_dif,
                              sim_forest_excl,
                              climate.cat,
@@ -523,9 +537,39 @@ list(
   #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   # -- Run models -----
   #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% 
+  tar_target(models_clim,
+             run_model_clim(performance,
+                            species.combination,
+                            climate.cat)),
   tar_target(models_traits,
              run_model(performance,
                        climate.cat,
                        trait_complete)),
+  tar_target(models_traits_abs,
+             run_model_climabs(performance,
+                       climate.cat,
+                       trait_complete)),
+  
+  #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+  # -- Run SEM -----
+  #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% 
+  tar_target(sem_intersp,
+             fit_sem_intersp(performance,
+                             species.combination,
+                             climate.cat)),
+  tar_target(out_sem_intersp,
+             format_sem_intersp(sem_intersp)),
+  tar_target(sem_intrasp,
+             fit_sem_intrasp(performance,
+                             species.combination,
+                             climate.cat)),
+  tar_target(sem_intrasp_rel,
+             fit_sem_intrasp_rel(performance,
+                                 species.combination,
+                                 climate.cat)),
+  tar_target(out_sem_intrasp,
+             format_sem_intrasp(sem_intrasp)),
+  tar_target(out_sem_intrasp_rel,
+             format_sem_intrasp(sem_intrasp_rel)),
   NULL
 )

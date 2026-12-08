@@ -2,8 +2,10 @@
 .Rhistory
 .RData
 .Ruserdata
+.Rprofile
 _targets/
 data/
+data_zaa/
 matreex_vignette.R
 R/code_JB/
 EcoLet2022/
@@ -14,3 +16,7 @@ _targets_elast/
 LTRE.R
 *.pptx
 rds_elast/
+ppt/
+target_run_sandy/
+*.docx
+*.png

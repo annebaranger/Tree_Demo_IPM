@@ -443,19 +443,14 @@ make_species_combinations <- function(FUNDIV_data,
 }
 
 
-
-
 #' Function to identify main species combinations per species and climate category
-#' @description
-#' other method to select only most present species in each species climate category
-#' 
 #' @param FUNDIV_data whole dataset
 #' @param FUNDIV_plotcat dataset with plots per species, and corresponding climate category
 #' @param species focal species 
 #' @param species.list.ipm list of species
 #' @param nsp_per_richness maximum of species richness per combination
 #' @param prop_threshold threshold of cumulative proportion
-make_species_combinations_2 <- function(FUNDIV_data,
+count_species_combinations <- function(FUNDIV_data,
                                       FUNDIV_plotcat,
                                       condi.init,
                                       sp_id,
@@ -466,12 +461,7 @@ make_species_combinations_2 <- function(FUNDIV_data,
   s_p=species.list.disturbance[sp_id]
   sp=gsub("_"," ",s_p)
   print(sp)
-  
-  sp_clim<-condi.init %>% 
-    filter(species==sp)
-  clim_breaks=unique(sort(c(sp_clim$clim_low,sp_clim$clim_up)))
-  
-  species_cat<- FUNDIV_data %>% 
+  species.combinations <- FUNDIV_data |>
     # compute basal area ratio of species per plot
     filter(dbh1>0) |>
     group_by(plotcode) |> 
@@ -480,57 +470,62 @@ make_species_combinations_2 <- function(FUNDIV_data,
     mutate(BAsumsp=sum(ba_ha1), 
            sp_ratio=BAsumsp/BAsum) |> 
     ungroup() |> 
-    # categorize plots in species category
-    mutate(clim_cat = cut(pca1,  # Create climate categories based on PCA1
-                          breaks = clim_breaks,  # Use quantiles for equal-sized categories
-                          include.lowest = TRUE),
-           clim_id=as.integer(as.factor(clim_cat))) %>% 
-    # left_join(sp_clim,by=c("clim_id")) %>% 
-    # remove plot out of category
-    filter(!is.na(clim_id)) %>% 
+    # join with climate cat of the targetted species
+    left_join(FUNDIV_plotcat |>
+                filter(species==sp) |>
+                dplyr::select(plotcode,clim_id,clim_low,clim_up), #wai_id,sgdd_id,wai_low,wai_up,sgdd_low,sgdd_up
+              by="plotcode") |> 
+    dplyr::select(treecode,plotcode,species,sp_ratio,clim_id,clim_low,clim_up) |> #wai_id,sgdd_id,wai_low,wai_up,sgdd_low,sgdd_up
     # filter out competitors that are not present enough
-    filter(!(sp_ratio<0.1)) |> 
-    # get proportion of plots where each species is present in each clim cat
-    group_by(clim_id) %>% 
-    mutate(n_plot_cat=sum(ba_ha1)) %>% 
-    ungroup() %>% 
-    group_by(clim_id,species) %>% 
-    summarise(n_plot_cat_sp=sum(ba_ha1)/n_plot_cat) %>% unique() %>% 
-    filter(species %in% gsub("_"," ",species.list.ipm)) %>% 
-    filter(species!=sp) %>% 
-    arrange(clim_id,desc(n_plot_cat_sp)) %>% 
-    group_by(clim_id) %>% 
-    slice(1:10) 
+    filter(!(species!=sp&sp_ratio<0.1)) |> 
+    # Group by the climatic condition and plot
+    group_by(clim_id, plotcode) %>% #wai_id, sgdd_id
+    # filter plots with only target species
+    filter(sp%in%species)|>
+    # Summarize the species combination in each group, and species richness
+    mutate(species_combination = paste(sort(unique(gsub(" ","_",species))), collapse = "."),
+           n_species = n_distinct(species))  |> 
+    ungroup() |>  
+    # create one row per plot
+    dplyr::select(plotcode,clim_id, species_combination,n_species) |> unique() |> 
+    # count each unique combination's frequency within clim cat
+    count(clim_id, species_combination,n_species) |>
+    # pre filter
+    filter(n>2) |> 
+    filter(n_species<nsp_per_richness) |>
+    # mark wether species combination are simulable
+    rowwise() |> 
+    mutate(is.sim=(n_species==sum(sapply(species.list.ipm,function(x)grepl(x,species_combination)))),
+           is.sp=!(species_combination==s_p)) |> 
+    # Compute proportion and cumulated prop
+    group_by(clim_id) |>
+    arrange(clim_id, desc(n)) |> 
+    mutate(prop=(n*is.sp)/sum(n*is.sp), # prop not accounting for species alone
+           prop_all=n/sum(n),
+           prop_cum=cumsum(prop),
+           prop_cum_all=cumsum(prop_all),
+           prop_cum_filt=is.sp*cumsum(prop*is.sim),
+           max_cum_filt=max(prop_cum_filt))   |> 
+    ungroup()
+  # species.combinations |> 
+  #   group_by(species_combination) |> 
+  #   summarise(ntot=sum(n)) |> 
+  #   ungroup() |>
+  #   mutate(prop=ntot/sum(ntot)) |> 
+  #   filter(species_combination==s_p) |> pull(prop) |> 
+  #   print()
+  out<- species.combinations |>
+    mutate(tot=sum(n)) |> 
+    group_by(is.sim) |>
+    summarise(representation=sum(n)/tot) |> 
+    unique() |> 
+    mutate(species=sp) |> filter(is.sim) |> 
+    dplyr::select(species,representation)
   
-  double<-species_cat %>% 
-    rowwise() %>% 
-    mutate(species_combination=paste(sort(c(sp,species)),collapse="."))%>% 
-    dplyr::select(clim_id,species_combination)
-  
-  
-  triple<-species_cat %>% 
-    slice(1:3) %>% 
-    summarise(species_list = list(species))%>%      # Collect species into a list per clim_id
-    rowwise() %>%
-    mutate(combinations = list(
-      as.data.frame(t(combn(species_list, 2)))  # Generate all combinations of 2 species
-    )) %>%
-    unnest(combinations) %>%                         # Expand the combinations into rows
-    rowwise() %>% 
-    mutate(species_combination=paste(sort(c(sp,V1,V2)),collapse=".")) %>% 
-    dplyr::select(clim_id,species_combination)
-  
-  uno<-sp_clim %>% dplyr::select(species,clim_id) %>% rename(species_combination=species)
-
-  
-  out<-sp_clim %>% 
-    left_join(rbind(uno,double,triple),by="clim_id") %>% 
-    rowwise() %>% 
-    mutate(n_species=length(strsplit(species_combination,"\\.")[[1]]),
-           species_combination=gsub(" ","_",species_combination))
-
   return(out)
 }
+
+
 
 
 #' Function that computes climate boundaries for matrix mu fits
